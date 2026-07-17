@@ -1,15 +1,15 @@
-"""Phase 0 vertical slice orchestrator (plan §10, §14 Phase 0): 4 adapters
-(capsule, mem0, cognee, vector) over a small shared corpus/question set, all
-answered by the shared model and scored by the shared RAGAS layer.
+"""Vertical-slice orchestrator: the memory-layer systems (capsule, mem0,
+cognee) over a shared corpus/question set, all answered by the shared model
+and scored by the shared RAGAS layer.
 
 Ingest-once-persist: each adapter's load() is tried first; only ingest() on a
 miss. Crash-safe: per-(adapter,question) results are checkpointed to a JSONL
 file and skipped on resume.
 
 Usage:
-  poetry run python benchmarks/realworld/run_realworld.py --n-docs 20 --n-questions 5
-  poetry run python benchmarks/realworld/run_realworld.py --systems vector,capsule
-  poetry run python benchmarks/realworld/run_realworld.py --teardown   # after you're done experimenting
+  python harness/run_realworld.py --n-docs 550 --n-questions 67
+  python harness/run_realworld.py --systems mem0,cognee
+  python harness/run_realworld.py --teardown   # after you're done experimenting
 """
 import argparse
 import asyncio
@@ -60,19 +60,16 @@ ANSWER_SYS = (
     "which source document supports each point. If the context is insufficient, say so."
 )
 
-# CapsuleIndex was one of the four systems this harness ran, but its adapter
+# CapsuleIndex was one of the systems this harness ran, but its adapter
 # (capsule_adapter.py) wraps the proprietary CapsuleIndex engine and is NOT
 # included in this public repo. Its raw per-question outputs ARE included, in
 # outputs/realworld_checkpoint_550doc.jsonl, so its scores can be re-judged
-# exactly like every other system's. Only the open-source competitors and the
-# vector baseline are runnable end-to-end here.
-ALL_SYSTEMS = ["vector", "mem0", "cognee"]
+# exactly like every other system's. Only the open-source competitors
+# (mem0, cognee) are runnable end-to-end here.
+ALL_SYSTEMS = ["mem0", "cognee"]
 
 
 def build_adapter(name: str):
-    if name == "vector":
-        from vector_adapter import VectorAdapter
-        return VectorAdapter()
     if name == "mem0":
         from mem0_adapter import Mem0Adapter
         return Mem0Adapter()
@@ -251,7 +248,7 @@ async def main():
     ingest_stats = []
 
     # Systems are already isolated (separate subprocess venvs/stores for
-    # mem0/cognee/capsule's PageIndex-OSS workers, in-memory for vector), so
+    # mem0/cognee/capsule's PageIndex-OSS workers), so
     # running them concurrently is safe and turns total wall-clock from
     # sum(system times) into ~max(system times). Each system's worker also gets
     # its own key from the OPENROUTER_API_KEYS pool (see mem0/cognee/

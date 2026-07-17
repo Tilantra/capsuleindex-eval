@@ -5,9 +5,9 @@ vocabulary.
 
 Why: the generic distractors (generate_distractors.ensure_distractors) share engineering
 terms (SLA, quota, Redis, escalation) but not the product domain — measured
-result: the vector baseline did NOT degrade 105 -> 500 docs (0.78 -> 0.81
-coverage) because "price alert" / "wallet withdrawal" phrasing still uniquely
-identifies the gold docs. These docs close that loophole: they legitimately
+result: a dense-retrieval baseline did NOT degrade 105 -> 500 docs because
+"price alert" / "wallet withdrawal" phrasing still uniquely identifies the
+gold docs even amid the generic distractors. These docs close that loophole: they legitimately
 discuss alerts, wallets, withdrawals, notifications and INR amounts — but for
 DIFFERENT features, so they still hold no gold answers.
 

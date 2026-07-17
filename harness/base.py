@@ -28,10 +28,10 @@ class IngestStats:
 
 @runtime_checkable
 class Adapter(Protocol):
-    """All methods are `async def`, even ones that do purely local/sync work
-    (e.g. VectorAdapter) -- CapsuleIndex's pipeline is natively async (Mongo
-    via motor, PageIndex over httpx), so a uniform async interface lets the
-    orchestrator `await` every adapter the same way instead of branching."""
+    """All methods are `async def`, even ones that do purely local/sync work --
+    CapsuleIndex's pipeline is natively async (Mongo via motor, PageIndex over
+    httpx), so a uniform async interface lets the orchestrator `await` every
+    adapter the same way instead of branching."""
     name: str
 
     async def ingest(self, corpus: list[Doc]) -> IngestStats:

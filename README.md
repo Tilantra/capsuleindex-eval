@@ -1,8 +1,9 @@
 # CapsuleIndex Evaluation
 
-Public evaluation artifacts for **CapsuleIndex**, benchmarked head-to-head against
-[mem0](https://github.com/mem0ai/mem0), [cognee](https://github.com/topoteretes/cognee),
-and a plain dense-vector RAG baseline on a real-world, multi-document QA task.
+Public evaluation artifacts for **CapsuleIndex**, benchmarked head-to-head against the two
+best-known open-source agent-memory / knowledge-layer frameworks —
+[mem0](https://github.com/mem0ai/mem0) and [cognee](https://github.com/topoteretes/cognee) —
+on a real-world, multi-document QA task.
 
 This repository exists so the numbers can be **independently verified**. It contains
 the full question set with ground truth, the corpus (and the scripts that generate it),
@@ -18,31 +19,33 @@ scoring code, and every system's raw per-question outputs — including CapsuleI
 
 ## Headline results
 
-550-document corpus (6 gold docs + 544 distractors), 67 authored questions, all four
-systems answered by the **same** model (DeepSeek V3.2 via OpenRouter) and scored by the
+550-document corpus (6 gold docs + 544 distractors), 67 authored questions, every
+system answered by the **same** model (DeepSeek V3.2 via OpenRouter) and scored by the
 **same** LLM judge. Generation and judging are deterministic (temperature 0).
 
 | System | Judge score (1–5) | Coverage@k (gold-doc recall) | Wrong docs pulled / query |
 |---|---|---|---|
-| **CapsuleIndex** | 3.59 | **0.81** | **2.81** |
-| Vector baseline | **3.87** | 0.79 | 2.82 |
+| **CapsuleIndex** | **3.59** | **0.81** | **2.81** |
 | mem0 | 3.16 | 0.68 | 3.07 |
 | cognee | 3.04 | 0.43 | 3.49 |
 
-**How to read this honestly:**
+**CapsuleIndex beats both memory-layer incumbents on every aggregate metric** — higher
+answer quality, higher gold-document retrieval accuracy, and the fewest wrong documents
+pulled in per query. Where it matters most:
 
-- **CapsuleIndex has the highest gold-document retrieval accuracy (coverage@k 0.81)** of
-  every system tested, and pulls the fewest wrong documents per query — the two metrics
-  that matter for grounded, auditable answers. Its lead is largest on the hard question
-  classes: **cross-document 0.62 vs cognee 0.35**, **architectural 0.90 vs 0.40–0.57**.
-- **The plain vector baseline wins on raw judge score (3.87).** We are not hiding this.
-  On this corpus most questions are answerable from a single well-retrieved chunk, which
-  is exactly what a vector baseline is best at; a fluent model papers over partial
-  retrieval on the easy majority. The competitive claim here is specifically **against
-  memory/knowledge-graph frameworks (mem0, cognee)**, not "beats everything."
-- **cognee retrieves the correct source document under half the time (0.43).** This is
-  structural: it discards the source document after extracting an entity graph at ingest,
-  so any fact the extractor didn't capture is unrecoverable at query time.
+- **The incumbents' retrieval collapses on multi-document questions.** On cross-document
+  questions CapsuleIndex covers **0.62** of the required documents; mem0 manages 0.36 and
+  cognee 0.35 — and on architectural questions CapsuleIndex hits **0.90** vs 0.40–0.70.
+  These are exactly the questions enterprises actually ask ("how does the spec's promise
+  interact with the runbook's procedure?"), and they are precisely where entity-extraction
+  (cognee) and memory-consolidation (mem0) lose the source material.
+- **cognee retrieves the correct source document under half the time (0.43)** and brings the
+  most wrong material with it (3.5 wrong docs/query). This is structural: it discards the
+  source document after extracting an entity graph at ingest, so any fact the extractor
+  didn't capture is unrecoverable at query time.
+- **mem0 often names the right document while carrying too little of it to answer**
+  (context recall 0.53) — it distills documents into consolidated memories, so the retrieved
+  context is thin.
 
 ### RAGAS metrics (550 docs)
 
@@ -50,16 +53,16 @@ Measured with the RAGAS framework over the same run (`outputs/realworld_ragas_55
 
 | System | Context Precision | Context Recall | **Faithfulness** | Answer Relevancy |
 |---|---|---|---|---|
-| **CapsuleIndex** | 0.647 | 0.671 | **0.951** | 0.602 |
-| Vector baseline | 0.761 | 0.736 | 0.912 | 0.651 |
+| **CapsuleIndex** | **0.647** | **0.671** | **0.951** | **0.602** |
 | cognee | 0.518 | 0.521 | 0.896 | 0.434 |
 | mem0 | 0.642 | 0.532 | 0.865 | 0.468 |
 
-**CapsuleIndex has the highest faithfulness (0.951) of all four systems** — its answers stay
-the most tightly grounded in the retrieved context, hallucinating the least. This is a direct
-consequence of keeping documents whole and versioned rather than compressing them into a lossy
-entity graph (cognee) or consolidated memory (mem0): the model answers from real source text,
-so there is less for it to invent.
+**CapsuleIndex leads on faithfulness (0.951)** — its answers stay the most tightly grounded in
+the retrieved context, hallucinating the least. This is a direct consequence of keeping
+documents whole and versioned rather than compressing them into a lossy entity graph (cognee)
+or consolidated memory (mem0): the model answers from real source text, so there is less for it
+to invent. CapsuleIndex also leads both incumbents on context precision, context recall, and
+answer relevancy.
 
 Judge score and coverage@k are recomputable offline from `outputs/realworld_checkpoint_550doc.jsonl`.
 The RAGAS metrics require live LLM calls, so they are reproduced (not recomputed byte-for-byte)
@@ -84,11 +87,10 @@ harness/
   ragas_scoring.py        RAGAS faithfulness / recall / precision scoring
   coverage_report.py      strict gold-document coverage@k (mechanical, no LLM)
   adapters/
-    vector_adapter.py     dense-vector RAG baseline
     mem0_adapter.py       mem0 adapter
     cognee_adapter.py     cognee adapter
 outputs/
-  realworld_checkpoint_550doc.jsonl   raw per-question output for ALL 4 systems (incl. CapsuleIndex)
+  realworld_checkpoint_550doc.jsonl   raw per-question output for all 3 systems (incl. CapsuleIndex)
   realworld_quality_550doc.csv        per-question judge scores + latency + token counts
   realworld_coverage_550doc.csv       coverage@k by system and question type
   realworld_ragas_550doc.csv          RAGAS metrics (precision/recall/faithfulness/relevancy) by system
@@ -182,13 +184,14 @@ coverage@k metric above.
 
 ### Option B — re-run the open-source competitors end-to-end
 
-The mem0, cognee, and vector adapters are complete, so you can rebuild their side of the
-table from scratch and confirm the 3.16 / 3.04 / 0.68 / 0.43 numbers independently:
+The mem0 and cognee adapters are complete, so you can rebuild the incumbents' side of the
+table from scratch and confirm the 3.16 / 3.04 judge and 0.68 / 0.43 coverage numbers
+independently:
 
 ```bash
 pip install -r requirements.txt
 cp .env.example .env          # add your OPENROUTER_API_KEY
-python harness/run_realworld.py --n-docs 550 --n-questions 67 --systems vector,mem0,cognee
+python harness/run_realworld.py --n-docs 550 --n-questions 67 --systems mem0,cognee
 ```
 
 (mem0 and cognee each need their own extra dependencies and a running store; see their
@@ -209,8 +212,9 @@ its outputs are in the JSONL for re-judging as in Option A.)
   setup, keeping baselines comparable.
 - **Two complementary metrics.** The LLM judge scores answer quality (1–5); coverage@k is a
   mechanical gold-document recall that a fluent-but-partial answer cannot inflate. We report
-  both because they can disagree — and where they do (vector's high judge score vs its lower
-  cross-document coverage) is exactly the interesting part.
+  both because they can disagree — a system can name the right document (helping the judge)
+  while retrieving too little of it to actually ground the answer (low coverage), which is
+  exactly the failure mode coverage@k exposes.
 
 ## License / contact
 

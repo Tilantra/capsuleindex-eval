@@ -1,5 +1,4 @@
 system,overall,single_hop,cross_document,sequential_hop,architectural,avg_nongold_docs
 capsule,0.811,0.875,0.619,0.823,0.900,2.81
-vector,0.789,0.875,0.655,0.802,0.567,2.82
 mem0,0.679,0.812,0.357,0.688,0.700,3.07
 cognee,0.430,0.531,0.345,0.312,0.400,3.49

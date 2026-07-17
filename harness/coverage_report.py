@@ -8,7 +8,7 @@ gets partial credit); this metric exposes it — a 3-doc question with only 2
 docs retrieved scores 0.67 here no matter how good the answer sounded.
 
 Attribution per system:
-  - vector / mem0 prefix every context with "[docname]"
+  - mem0 prefixes every context with "[docname]"
   - capsule embeds "## [docname] Node NNNN" section markers (extensions
     normalized to .md at ingest, so matching is by filename stem)
   - cognee returns raw chunk text with no markers -> attributed by exact

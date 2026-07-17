@@ -19,7 +19,7 @@ LLM = dict(
     model=os.getenv("BENCH_GEN_MODEL", "deepseek/deepseek-v3.2"),
 )
 
-# Shared embedder for adapters that need one directly (vector baseline, mem0).
+# Shared embedder for adapters that need one directly (e.g. mem0).
 # Local MiniLM keeps Phase 0 at $0; swap to OpenAI text-embedding-3-small for
 # the full run if embedding parity across all adapters becomes load-bearing.
 EMBED = dict(

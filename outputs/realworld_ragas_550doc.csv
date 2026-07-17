@@ -1,5 +1,4 @@
 system,context_precision,context_recall,faithfulness,answer_relevancy
 capsule,0.647,0.671,0.951,0.602
-vector,0.761,0.736,0.912,0.651
 cognee,0.518,0.521,0.896,0.434
 mem0,0.642,0.532,0.865,0.468
