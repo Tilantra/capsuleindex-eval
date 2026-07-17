@@ -1,0 +1,5 @@
+system,n_docs,seconds,input_tokens,output_tokens,dollars,extra
+vector,50,4.94,0,0,0.0,"{""n_chunks"": 50}"
+cognee,50,602.42,0,0,0.0,"{""worker_seconds"": 241.22697380000318}"
+mem0,50,605.84,0,0,0.0,"{""worker_seconds"": 391.88413020000735}"
+capsule,50,547.96,0,0,0.0,"{""note"": ""self-hosted PageIndex-OSS via DeepSeek V3.2 (see pageindex_oss_service.py); ingest concurrency=8""}"

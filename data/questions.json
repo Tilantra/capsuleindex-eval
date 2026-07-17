@@ -1,0 +1,712 @@
+[
+ {
+  "id": "q1",
+  "question": "What is the relationship between the FCM quota limits in the runbook and the 2-minute SLA in the feature spec — does quota exhaustion constitute an SLA breach?",
+  "type": "cross_document",
+  "expected_sources": [
+   "price_alert_oncall_runbook.pdf",
+   "price_alert_feature_spec.docx"
+  ],
+  "hops": 2,
+  "ground_truth": "Quota exhaustion does push delivery past the published 2-minute SLA, but the docs treat it as an accepted capacity constraint, not a defect. The feature spec's 2-minute SLA is a 30s check budget plus a 90s delivery budget. The engineering design caps FCM at 500,000 messages/day; on high-volatility days that quota can be exhausted, after which Android notification jobs sit queued until the midnight-UTC reset, so delivery far exceeds 2 minutes. So it is effectively an SLA breach for Android users, but one the team has accepted as a capacity limit (iOS is unaffected, on a separate quota)."
+ },
+ {
+  "id": "q2",
+  "question": "How does the 30-second check cycle in the engineering design affect the alert delivery guarantees across the spec and the runbook?",
+  "type": "cross_document",
+  "expected_sources": [
+   "price_alert_engineering_design.docx",
+   "price_alert_feature_spec.docx",
+   "price_alert_oncall_runbook.pdf"
+  ],
+  "hops": 3,
+  "ground_truth": "The 30-second check cycle is the first half of the 2-minute SLA budget (up to 30s to detect the crossing, plus up to 90s for delivery, keeping the total under 2 minutes). Because checks are every 30 seconds rather than real-time, a price spike shorter than 30s can be missed entirely (an accepted limitation in the feature spec). The runbook ties cycle health to the alerts.check_cycle_duration metric: if it exceeds ~25s the checker is falling behind and the SLA is at risk."
+ },
+ {
+  "id": "q3",
+  "question": "What are the dependencies between the MongoDB schema design and the troubleshooting steps in the oncall runbook?",
+  "type": "cross_document",
+  "expected_sources": [
+   "price_alert_engineering_design.docx",
+   "price_alert_oncall_runbook.pdf"
+  ],
+  "hops": 2,
+  "ground_truth": "The engineering design stores alerts in the MongoDB price_alerts collection with a compound index on {status, coin}. Runbook Section 2 depends on that schema: when cycle duration exceeds 25s it instructs the on-call to verify the {status, coin} index still exists via db.price_alerts.getIndexes() and to have it rebuilt if missing. Runbook Section 4 queries the same schema fields (user_id, coin, status, triggered_at) to debug an individual user's alert."
+ },
+ {
+  "id": "q4",
+  "question": "How do the quota management decisions in the engineering design connect to the on-call escalation paths in the runbook?",
+  "type": "cross_document",
+  "expected_sources": [
+   "price_alert_engineering_design.docx",
+   "price_alert_oncall_runbook.pdf"
+  ],
+  "hops": 2,
+  "ground_truth": "The engineering design sets the FCM quota at 500,000/day and says exhaustion is logged and raises a PagerDuty alert. The runbook's Section 1 is the matching escalation path: confirm via notifications.fcm_quota_remaining, then either wait for the midnight-UTC quota reset or request an emergency Firebase quota increase through the pre-approved Google escalation (2-4 hours, via the Head of Platform Engineering / Google TAM). It explicitly says NOT to restart the Notification Worker."
+ },
+ {
+  "id": "q5",
+  "question": "Compare how each document handles the scenario where FCM quota is exhausted during a market spike.",
+  "type": "architectural",
+  "expected_sources": [
+   "price_alert_engineering_design.docx",
+   "price_alert_feature_spec.docx",
+   "price_alert_oncall_runbook.pdf"
+  ],
+  "hops": 3,
+  "ground_truth": "Feature spec: frames quota exhaustion as an accepted capacity limitation that can delay alerts. Engineering design: gives the mechanism, FCM 500,000/day cap, jobs queue until midnight-UTC, the most common cause of beyond-SLA delay, logged and PagerDuty-alerted. Runbook: gives the operational response, confirm via metric/logs, then wait for reset or request a quota increase, do not restart the worker, and note iOS users are unaffected."
+ },
+ {
+  "id": "q6",
+  "question": "Evaluate the trade-offs in using Redis for caching active alerts — how does the engineering design assumption hold up against the runbook's failure scenarios?",
+  "type": "architectural",
+  "expected_sources": [
+   "price_alert_engineering_design.docx",
+   "price_alert_oncall_runbook.pdf"
+  ],
+  "hops": 2,
+  "ground_truth": "The engineering design assumes Redis is a performance optimization, not a correctness dependency: active alerts are cached with a 5-minute TTL (so a new alert can take up to 5 minutes to be picked up), and if Redis is down the Alert Checker falls back to querying MongoDB directly, adding only ~2-4s per cycle (33-34s, still within the 2-minute SLA). The runbook stresses this assumption: in Section 2 a Redis connection failure should cause a fallback, NOT a crash, and if the checker is crash-looping on Redis instead of falling back, that is a bug to escalate. So the design holds up as long as the fallback works; the runbook's failure scenario is precisely when the fallback doesn't."
+ },
+ {
+  "id": "pa_s1",
+  "type": "single_hop",
+  "hops": 1,
+  "expected_sources": [
+   "price_alert_engineering_design.docx"
+  ],
+  "question": "What is the FCM daily message quota for the price alert system?",
+  "ground_truth": "The FCM account limit is 500,000 messages per day."
+ },
+ {
+  "id": "pa_s2",
+  "type": "single_hop",
+  "hops": 1,
+  "expected_sources": [
+   "price_alert_feature_spec.docx"
+  ],
+  "question": "How many active price alerts can a single user have at one time?",
+  "ground_truth": "Users are limited to 20 active alerts at a time and are blocked from creating a 21st until they delete or disable one."
+ },
+ {
+  "id": "pa_s3",
+  "type": "single_hop",
+  "hops": 1,
+  "expected_sources": [
+   "price_alert_engineering_design.docx"
+  ],
+  "question": "Which MongoDB index keeps the active-alert query fast at scale?",
+  "ground_truth": "A compound index on {status, coin} on the price_alerts collection keeps the active-alert query fast at 4+ million alerts."
+ },
+ {
+  "id": "pa_s4",
+  "type": "single_hop",
+  "hops": 1,
+  "expected_sources": [
+   "price_alert_oncall_runbook.pdf"
+  ],
+  "question": "On a volatile day, what kubectl command scales the notification workers and to how many replicas?",
+  "ground_truth": "kubectl scale deployment notification-worker -n alerts --replicas=5 — scaling from the default of 2 pods up to 5 on volatile days."
+ },
+ {
+  "id": "wd_s1",
+  "type": "single_hop",
+  "hops": 1,
+  "expected_sources": [
+   "wallet_withdrawal_feature_spec.docx"
+  ],
+  "question": "What is the daily withdrawal limit for a fully KYC-verified user?",
+  "ground_truth": "A full-KYC (PAN + Aadhaar verified) user can withdraw up to 2,00,000 INR per day, measured over a rolling 24-hour window."
+ },
+ {
+  "id": "wd_s2",
+  "type": "single_hop",
+  "hops": 1,
+  "expected_sources": [
+   "wallet_withdrawal_feature_spec.docx"
+  ],
+  "question": "How long is the security hold on a first withdrawal to a new destination?",
+  "ground_truth": "The first withdrawal to any new destination (new bank account or never-used crypto address) is held for 24 hours before processing; later withdrawals to that trusted destination have no hold."
+ },
+ {
+  "id": "wd_s3",
+  "type": "single_hop",
+  "hops": 1,
+  "expected_sources": [
+   "wallet_withdrawal_feature_spec.docx"
+  ],
+  "question": "What is the delivery SLA for an INR bank withdrawal, and over which rails?",
+  "ground_truth": "INR bank withdrawals are delivered within 30 minutes of confirmation, using the IMPS rails for instant transfers."
+ },
+ {
+  "id": "wd_s4",
+  "type": "single_hop",
+  "hops": 1,
+  "expected_sources": [
+   "wallet_withdrawal_engineering_design.docx"
+  ],
+  "question": "Which datastore holds the withdrawal ledger, and why was it chosen?",
+  "ground_truth": "The ledger is in PostgreSQL because withdrawals need ACID guarantees: the double-entry debit and matching credit must commit atomically or not at all."
+ },
+ {
+  "id": "wd_x1",
+  "type": "cross_document",
+  "hops": 2,
+  "expected_sources": [
+   "wallet_withdrawal_feature_spec.docx",
+   "wallet_withdrawal_engineering_design.docx"
+  ],
+  "question": "How does the 24-hour new-destination security hold described in the spec map to the engineering implementation?",
+  "ground_truth": "The spec's 24-hour hold on first withdrawals to a new destination is implemented in the risk-check stage: if the destination is not in the user's whitelist table, a 24-hour delayed job is scheduled and the request is parked (not yet debited). Once the hold clears or the destination is already whitelisted, the withdrawal proceeds to ledger debit and payout."
+ },
+ {
+  "id": "wd_x2",
+  "type": "cross_document",
+  "hops": 2,
+  "expected_sources": [
+   "wallet_withdrawal_engineering_design.docx",
+   "wallet_withdrawal_oncall_runbook.docx"
+  ],
+  "question": "If withdrawals are stuck in payout-pending near midnight IST but the gateway is healthy, is this an incident?",
+  "ground_truth": "No. As the engineering design explains, IMPS has a nightly cutoff from 11:30 PM to 12:30 AM IST during which it accepts no transfers, so confirmed withdrawals are debited and held in payout-pending until the payout job resumes automatically at 12:30 AM IST. The runbook's Section 3 says that within this window a high payout-pending count is expected and needs no action; the queue drains on its own."
+ },
+ {
+  "id": "wd_x3",
+  "type": "cross_document",
+  "hops": 2,
+  "expected_sources": [
+   "wallet_withdrawal_engineering_design.docx",
+   "wallet_withdrawal_oncall_runbook.docx"
+  ],
+  "question": "Why does the runbook forbid manually re-broadcasting a failed payout, and what design feature makes simply waiting safe?",
+  "ground_truth": "The runbook forbids manual re-broadcast because it risks a double payout. Waiting is safe because the engineering design gives every payout an idempotency key (Redis, 24h TTL) so a retry can never pay twice even if a prior success's acknowledgement was lost, and because failed payouts are retried up to 3 times and then auto-refunded to the user's wallet — so no manual action is needed to protect the user's funds."
+ },
+ {
+  "id": "wd_a1",
+  "type": "architectural",
+  "hops": 3,
+  "expected_sources": [
+   "wallet_withdrawal_feature_spec.docx",
+   "wallet_withdrawal_engineering_design.docx",
+   "wallet_withdrawal_oncall_runbook.docx"
+  ],
+  "question": "Across all three withdrawal documents, what mechanisms guarantee a user is never debited twice and never loses funds to a failed payout?",
+  "ground_truth": "Several layers: (1) the spec promises duplicate taps process only once and failed payouts auto-return funds; (2) the engineering design implements this with an idempotency key per request (Redis 24h TTL) that collapses duplicates and makes retries exactly-once, a double-entry Postgres ledger where debit and credit commit atomically, and a retry-3-then-auto-refund policy that reverses the debit back to the wallet; (3) the runbook operationalizes it by forbidding manual re-broadcast (double-payout risk) and freezing withdrawals plus paging Finance on any ledger.imbalance_detected, since the ledger is the source of truth."
+ },
+ {
+  "id": "pa_s5",
+  "type": "single_hop",
+  "hops": 1,
+  "expected_sources": [
+   "price_alert_engineering_design.docx"
+  ],
+  "question": "What is CoinSwitch's self-imposed daily send limit for APNs, and why is it self-imposed rather than a hard platform limit?",
+  "ground_truth": "APNs has no hard daily limit, but CoinSwitch rate-limits itself to 300,000 sends per day to avoid getting flagged by Apple."
+ },
+ {
+  "id": "pa_s6",
+  "type": "single_hop",
+  "hops": 1,
+  "expected_sources": [
+   "price_alert_engineering_design.docx"
+  ],
+  "question": "When does the FCM daily quota reset?",
+  "ground_truth": "The FCM quota resets at midnight UTC every day."
+ },
+ {
+  "id": "pa_s7",
+  "type": "single_hop",
+  "hops": 1,
+  "expected_sources": [
+   "price_alert_feature_spec.docx"
+  ],
+  "question": "As of January 2026, roughly how many users have at least one active price alert set, and what's the peak alert-firing volume on a volatile day?",
+  "ground_truth": "About 4.2 million users have at least one active alert; on high-volatility days, up to 800,000 alerts can fire within a single hour."
+ },
+ {
+  "id": "pa_s8",
+  "type": "single_hop",
+  "hops": 1,
+  "expected_sources": [
+   "price_alert_feature_spec.docx"
+  ],
+  "question": "Which three coins are called out as the most popular for price alerts?",
+  "ground_truth": "BTC, ETH, and SOL are the most popular coins for price alerts."
+ },
+ {
+  "id": "pa_s9",
+  "type": "single_hop",
+  "hops": 1,
+  "expected_sources": [
+   "price_alert_feature_spec.docx"
+  ],
+  "question": "Can a CoinSwitch user set a price alert in USD?",
+  "ground_truth": "No -- alerts only work in INR; users cannot set alerts in USD or other currencies."
+ },
+ {
+  "id": "pa_s10",
+  "type": "single_hop",
+  "hops": 1,
+  "expected_sources": [
+   "price_alert_engineering_design.docx"
+  ],
+  "question": "At what queue depth does the notifications.queue_depth Datadog metric alert the on-call team?",
+  "ground_truth": "notifications.queue_depth alerts when it exceeds 50,000 jobs waiting to be sent."
+ },
+ {
+  "id": "pa_s11",
+  "type": "single_hop",
+  "hops": 1,
+  "expected_sources": [
+   "price_alert_engineering_design.docx"
+  ],
+  "question": "What alert threshold is set on notifications.delivery_latency_p95, and what does the metric measure?",
+  "ground_truth": "It measures the time from a job entering the queue to delivery, and alerts when it exceeds 90 seconds."
+ },
+ {
+  "id": "pa_s12",
+  "type": "single_hop",
+  "hops": 1,
+  "expected_sources": [
+   "price_alert_engineering_design.docx"
+  ],
+  "question": "If the Alert Checker pod crashes, roughly how long until Kubernetes restarts it, and does it replay the checks it missed?",
+  "ground_truth": "Kubernetes typically restarts the crashed pod within about 60 seconds, but the checker does not replay missed checks -- it resumes from current live prices, so alerts that should have fired during the downtime can be missed if the price already moved back past the target."
+ },
+ {
+  "id": "pa_s13",
+  "type": "single_hop",
+  "hops": 1,
+  "expected_sources": [
+   "price_alert_engineering_design.docx"
+  ],
+  "question": "How much extra latency does the Alert Checker's cycle take on when it falls back to MongoDB because the Redis cache is unavailable?",
+  "ground_truth": "The fallback adds about 2-4 seconds, turning the 30-second cycle into a 33-34 second cycle, still within the 2-minute SLA."
+ },
+ {
+  "id": "pa_s14",
+  "type": "single_hop",
+  "hops": 1,
+  "expected_sources": [
+   "price_alert_feature_spec.docx"
+  ],
+  "question": "If a user's phone is offline when their price alert notification is sent, how long will Firebase/APNs hold onto it before giving up?",
+  "ground_truth": "Firebase (Android) and APNs (iOS) cache the notification for up to 28 days and deliver it the next time the device comes online."
+ },
+ {
+  "id": "pa_s15",
+  "type": "single_hop",
+  "hops": 1,
+  "expected_sources": [
+   "price_alert_oncall_runbook.pdf"
+  ],
+  "question": "In the on-call runbook, what does a registration-token-not-registered error in the Notification Worker logs mean, and how is it fixed?",
+  "ground_truth": "It means the user's device token is stale (e.g. after a reinstall or clearing app data). The fix is for the user to log out and log back into CoinSwitch, which registers a fresh device token."
+ },
+ {
+  "id": "pa_s16",
+  "type": "single_hop",
+  "hops": 1,
+  "expected_sources": [
+   "price_alert_feature_spec.docx"
+  ],
+  "question": "Once a price alert has fired, can it fire again automatically?",
+  "ground_truth": "No -- once fired, the alert is marked triggered and the checking system skips it; the user must manually re-enable it to have it fire again."
+ },
+ {
+  "id": "pa_s17",
+  "type": "single_hop",
+  "hops": 1,
+  "expected_sources": [
+   "price_alert_engineering_design.docx"
+  ],
+  "question": "What four pieces of information does each Notification Queue job carry?",
+  "ground_truth": "Each job carries the user's device token, the coin name and price at trigger time, the alert direction and target price, and the alert ID."
+ },
+ {
+  "id": "pa_x1",
+  "type": "cross_document",
+  "hops": 2,
+  "expected_sources": [
+   "price_alert_engineering_design.docx",
+   "price_alert_oncall_runbook.pdf"
+  ],
+  "question": "The engineering design sets a >25s alert threshold on alerts.check_cycle_duration. How does the on-call runbook use that same signal, and what does it tell the engineer to check first?",
+  "ground_truth": "The engineering design defines check_cycle_duration as the time each 30-second cycle takes, alerting above 25 seconds because that means the checker is falling behind. The runbook's Section 2 routes on exactly this signal: if cycle duration is consistently above 25s, it has the engineer check whether the {status, coin} MongoDB index still exists (a slow, unindexed query is the likely cause), and separately check whether Redis is down and the checker is failing to fall back correctly."
+ },
+ {
+  "id": "pa_x2",
+  "type": "cross_document",
+  "hops": 2,
+  "expected_sources": [
+   "price_alert_feature_spec.docx",
+   "price_alert_engineering_design.docx"
+  ],
+  "question": "The feature spec says an alert still fires even if the price spikes through and comes back within 30 seconds. What about the engineering design's check mechanism makes that the correct, expected behavior rather than a bug?",
+  "ground_truth": "The Alert Checker samples the current live price once per 30-second cycle rather than watching a continuous stream. So if the price was above (or below) the target at the moment of that snapshot, the alert fires based on that snapshot -- regardless of what the price does immediately afterward. The feature spec treats this as intentional: users care that their target was hit, even briefly, so the discrete-sampling design is a deliberate trade-off, not a defect."
+ },
+ {
+  "id": "pa_x3",
+  "type": "cross_document",
+  "hops": 2,
+  "expected_sources": [
+   "price_alert_engineering_design.docx",
+   "price_alert_feature_spec.docx"
+  ],
+  "question": "Both the engineering design's 5-minute Redis TTL for newly created alerts and the feature spec's 2-minute delivery SLA involve waiting. Does the 5-minute alert-caching delay count against the 2-minute SLA?",
+  "ground_truth": "No. The 2-minute SLA clock starts only from when the live price actually crosses the alert's target, not from when the user creates the alert. The engineering design notes a newly created alert may take up to 5 minutes to appear in the Alert Checker's active list (due to the Redis cache TTL), but this is called out in the feature spec's edge cases as an accepted, separate delay that happens before the SLA clock ever starts."
+ },
+ {
+  "id": "pa_x4",
+  "type": "cross_document",
+  "hops": 2,
+  "expected_sources": [
+   "price_alert_oncall_runbook.pdf",
+   "price_alert_engineering_design.docx"
+  ],
+  "question": "A user reports Android notifications are late but says nothing about iOS. Using the runbook's Quick Reference and the engineering design, what's the most likely cause and why would it explain the iOS/Android split?",
+  "ground_truth": "The most likely cause is FCM daily quota exhaustion (Runbook Section 1). The engineering design explains why this splits by platform: FCM (Android) has a hard 500,000/day account limit, while APNs (iOS) has no hard limit and is only self-throttled to 300,000/day as a courtesy -- so on a high-volatility day FCM can be fully exhausted (blocking Android sends) while APNs keeps delivering to iOS users unaffected."
+ },
+ {
+  "id": "pa_a1",
+  "type": "architectural",
+  "hops": 3,
+  "expected_sources": [
+   "price_alert_engineering_design.docx",
+   "price_alert_feature_spec.docx",
+   "price_alert_oncall_runbook.pdf"
+  ],
+  "question": "Trace what happens, across all three price-alert documents, when the Alert Checker pod crashes for two minutes during a volatile market swing and a user later complains their alert never fired.",
+  "ground_truth": "Engineering design: while the pod is down (until Kubernetes restarts it, typically ~60s, though here two minutes), no checks run; on restart the checker resumes from current prices and does not replay the missed window, so a price move that crossed and returned during the outage would never be detected. Feature spec: this is consistent with the product's own accepted limitation that checks are point-in-time snapshots every 30 seconds, not continuous monitoring -- the spec doesn't promise catching every crossing, only ones present when a check runs. Runbook: Section 4 (debugging an individual alert) is how the on-call engineer investigates the complaint -- checking MongoDB for the alert's status/triggered_at, and if status is still active, checking the Alert Checker's logs for the outage window to confirm the price crossed and reverted while it was down, which is a known-and-accepted gap rather than a bug to fix."
+ },
+ {
+  "id": "wd_s5",
+  "type": "single_hop",
+  "hops": 1,
+  "expected_sources": [
+   "wallet_withdrawal_feature_spec.docx"
+  ],
+  "question": "What is the daily withdrawal limit for a Basic-KYC (phone + email only) user?",
+  "ground_truth": "A Basic-KYC user can withdraw up to 10,000 INR equivalent per day."
+ },
+ {
+  "id": "wd_s6",
+  "type": "single_hop",
+  "hops": 1,
+  "expected_sources": [
+   "wallet_withdrawal_feature_spec.docx"
+  ],
+  "question": "What is the minimum INR withdrawal amount?",
+  "ground_truth": "The minimum INR withdrawal is 100 INR (crypto minimums vary by coin and are shown at request time)."
+ },
+ {
+  "id": "wd_s7",
+  "type": "single_hop",
+  "hops": 1,
+  "expected_sources": [
+   "wallet_withdrawal_feature_spec.docx"
+  ],
+  "question": "What's the delivery SLA for a crypto withdrawal, and how does it differ from the INR SLA?",
+  "ground_truth": "Crypto withdrawals are broadcast on-chain within 60 minutes; final settlement then depends on the blockchain's own confirmation time, which is outside CoinSwitch's control and disclosed to the user as network confirmation pending -- unlike INR withdrawals, which have a firm 30-minute delivery SLA via IMPS."
+ },
+ {
+  "id": "wd_s8",
+  "type": "single_hop",
+  "hops": 1,
+  "expected_sources": [
+   "wallet_withdrawal_feature_spec.docx"
+  ],
+  "question": "As of January 2026, roughly what share of withdrawal volume is INR versus crypto?",
+  "ground_truth": "About 1.1 million users make at least one withdrawal per month; INR bank withdrawals are roughly 80% of volume and crypto withdrawals are the remaining 20%."
+ },
+ {
+  "id": "wd_s9",
+  "type": "single_hop",
+  "hops": 1,
+  "expected_sources": [
+   "wallet_withdrawal_feature_spec.docx"
+  ],
+  "question": "Is 2FA required for small withdrawals, or only large ones?",
+  "ground_truth": "2FA is required for every withdrawal at the moment of confirmation, with no exceptions regardless of amount."
+ },
+ {
+  "id": "wd_s10",
+  "type": "single_hop",
+  "hops": 1,
+  "expected_sources": [
+   "wallet_withdrawal_engineering_design.docx"
+  ],
+  "question": "What four fields make up the idempotency key for a withdrawal request, and where is it stored?",
+  "ground_truth": "The idempotency key is derived from (user_id, destination, amount, client_request_id) and is stored in Redis with a 24-hour TTL."
+ },
+ {
+  "id": "wd_s11",
+  "type": "single_hop",
+  "hops": 1,
+  "expected_sources": [
+   "wallet_withdrawal_engineering_design.docx"
+  ],
+  "question": "How is the destination whitelist table keyed, and what datastore holds it?",
+  "ground_truth": "The destination whitelist is a Postgres table keyed by (user_id, destination_fingerprint)."
+ },
+ {
+  "id": "wd_s12",
+  "type": "single_hop",
+  "hops": 1,
+  "expected_sources": [
+   "wallet_withdrawal_engineering_design.docx"
+  ],
+  "question": "How many times is a failed payout retried before the system gives up and refunds the user?",
+  "ground_truth": "A failed payout is retried up to 3 times with exponential backoff; if all 3 fail, the ledger automatically reverses the debit and the withdrawal is marked refunded."
+ },
+ {
+  "id": "wd_s13",
+  "type": "single_hop",
+  "hops": 1,
+  "expected_sources": [
+   "wallet_withdrawal_engineering_design.docx"
+  ],
+  "question": "At what payout_pending_count does the on-call get alerted, per the monitoring table?",
+  "ground_truth": "withdrawal.payout_pending_count alerts when it exceeds 5,000 withdrawals awaiting payout."
+ },
+ {
+  "id": "wd_s14",
+  "type": "single_hop",
+  "hops": 1,
+  "expected_sources": [
+   "wallet_withdrawal_engineering_design.docx"
+  ],
+  "question": "What is the alert threshold on withdrawal.payout_latency_p95, and what does it measure?",
+  "ground_truth": "It measures the confirm-to-settlement time and alerts when it exceeds 30 minutes."
+ },
+ {
+  "id": "wd_s15",
+  "type": "single_hop",
+  "hops": 1,
+  "expected_sources": [
+   "wallet_withdrawal_feature_spec.docx"
+  ],
+  "question": "What happens if a user hits their daily withdrawal limit partway through submitting a request?",
+  "ground_truth": "The request is rejected with a clear message showing the remaining available limit for the current rolling 24-hour window."
+ },
+ {
+  "id": "wd_x4",
+  "type": "cross_document",
+  "hops": 2,
+  "expected_sources": [
+   "wallet_withdrawal_feature_spec.docx",
+   "wallet_withdrawal_engineering_design.docx"
+  ],
+  "question": "The feature spec promises a user is never debited twice even if they tap confirm repeatedly. What engineering mechanism actually delivers that guarantee?",
+  "ground_truth": "The engineering design's idempotency key -- derived from (user_id, destination, amount, client_request_id) and stored in Redis for 24 hours -- collapses a second request with the same key onto the first at intake, before any debit happens, so a rapid duplicate tap is treated as the same request rather than a new one."
+ },
+ {
+  "id": "wd_x5",
+  "type": "cross_document",
+  "hops": 2,
+  "expected_sources": [
+   "wallet_withdrawal_oncall_runbook.docx",
+   "wallet_withdrawal_engineering_design.docx"
+  ],
+  "question": "Why does the runbook forbid manually fixing ledger rows by hand when a ledger.imbalance_detected alert fires, given how the engineering design describes the ledger?",
+  "ground_truth": "The engineering design makes the double-entry Postgres ledger the single source of truth for withdrawal state -- every debit must have a matching credit committed atomically. If an on-call engineer edits ledger rows by hand, that atomicity/reconciliation guarantee is broken and future reconciliation becomes impossible, which is why the runbook instead requires freezing withdrawals via the kill-switch and handing the transaction ids to the Finance Platform team rather than touching the ledger directly."
+ },
+ {
+  "id": "wd_x6",
+  "type": "cross_document",
+  "hops": 2,
+  "expected_sources": [
+   "wallet_withdrawal_engineering_design.docx",
+   "wallet_withdrawal_feature_spec.docx"
+  ],
+  "question": "How does the intake/risk-check stage in the engineering design actually enforce the two KYC-tier daily limits described in the feature spec?",
+  "ground_truth": "The feature spec sets the limits -- 10,000 INR/day for Basic KYC, 2,00,000 INR/day for Full KYC, both rolling 24-hour windows. The engineering design's stage 2 (risk check) is where this is enforced: the request is checked against the user's KYC-tier daily limit before it's allowed to proceed to the ledger-debit stage; a request that would exceed the limit is rejected here rather than being debited and reversed later."
+ },
+ {
+  "id": "wd_a2",
+  "type": "architectural",
+  "hops": 3,
+  "expected_sources": [
+   "wallet_withdrawal_feature_spec.docx",
+   "wallet_withdrawal_engineering_design.docx",
+   "wallet_withdrawal_oncall_runbook.docx"
+  ],
+  "question": "If crypto withdrawal volume suddenly spiked 5x during a market event, which limits and SLAs across the three wallet documents would be tested first, and how do they interact?",
+  "ground_truth": "Feature spec: the per-user KYC-tier daily limits (10,000 / 2,00,000 INR) and the 60-minute broadcast SLA (with settlement depending on the chain, outside CoinSwitch's control) would be the first product-facing pressure points -- a spike doesn't change the SLA promise, just the risk of missing it. Engineering design: the on-chain broadcaster and the retry/auto-refund pipeline (3 attempts, exponential backoff) would see more load, and since every payout carries an idempotency key, retries stay safe from double-payout even under load; the ledger's double-entry commit is unaffected by volume since each request is still atomic. Runbook: a volume spike would likely first show up as withdrawal.payout_pending_count climbing (Section 3) -- the on-call engineer's job is to first rule out the IMPS nightly cutoff window (expected, no action) before concluding payout workers are starved and need scaling, and to independently confirm ledger.imbalance_detected has NOT fired, since that (not the volume itself) is the one signal that would mean something is actually broken rather than just under load."
+ },
+ {
+  "id": "seq_1",
+  "question": "A user confirms an INR withdrawal at 11:45 PM IST and complains an hour later that the money hasn't arrived. Walk through what has happened to the funds, when they will actually move, and whether the on-call engineer needs to take any action.",
+  "type": "sequential_hop",
+  "expected_sources": [
+   "wallet_withdrawal_feature_spec.docx",
+   "wallet_withdrawal_engineering_design.docx",
+   "wallet_withdrawal_oncall_runbook.docx"
+  ],
+  "hops": 3,
+  "ground_truth": "11:45 PM falls inside the nightly IMPS cutoff window (11:30 PM to 12:30 AM IST) when the bank rails run end-of-day settlement and accept no transfers. The withdrawal was accepted, the wallet debited, and the funds are held in the payout-pending ledger account; the payout job retries automatically once the window closes at 12:30 AM IST, so the money arrives shortly after that. This is the documented reason late-night withdrawals can exceed the 30-minute SLA and is disclosed in-app as an accepted limitation. No on-call action is required: the runbook says a high payout-pending count during the cutoff window is expected and the queue drains on its own."
+ },
+ {
+  "id": "seq_2",
+  "question": "The withdrawal feature spec promises that a failed payout is retried before the money is returned to the user, and defers the details to the engineering documentation. Exactly how many attempts are made, with what backoff, and what ledger movement happens after the final failed attempt?",
+  "type": "sequential_hop",
+  "expected_sources": [
+   "wallet_withdrawal_feature_spec.docx",
+   "wallet_withdrawal_engineering_design.docx"
+  ],
+  "hops": 2,
+  "ground_truth": "A failed payout is retried up to 3 times with exponential backoff. If all 3 attempts fail, the ledger automatically reverses the debit, moving the amount from the payout-pending account back to the user's wallet balance, and the withdrawal is marked 'refunded'. Because every payout attempt carries the idempotency key, a retry can never cause a double payout even if an earlier attempt actually succeeded but its acknowledgement was lost."
+ },
+ {
+  "id": "seq_3",
+  "question": "The price alert engineering design says the most common cause of delivery delays beyond the SLA is a capacity constraint rather than a bug, and points on-call engineers to another document for how to respond. What are the two response options described there, when should each be chosen, and what action is explicitly forbidden?",
+  "type": "sequential_hop",
+  "expected_sources": [
+   "price_alert_engineering_design.docx",
+   "price_alert_oncall_runbook.pdf"
+  ],
+  "hops": 2,
+  "ground_truth": "The constraint is FCM daily quota exhaustion (the 500,000 messages/day account limit). Option A: wait for the midnight UTC quota reset - appropriate when it is close to midnight and the number of affected users is small; queued notifications send automatically once the quota resets. Option B: request an emergency quota increase via the Firebase console, using the pre-approved escalation path with Google (the Head of Platform Engineering has the Google TAM contact) - appropriate early in the day when impact is large; increases take 2-4 hours. Explicitly forbidden: restarting the Notification Worker - queued jobs are safely stored in the Redis queue and restarting only delays processing further."
+ },
+ {
+  "id": "seq_4",
+  "question": "When a user makes their first-ever withdrawal to a brand-new bank account, the product promises a 24-hour security hold. During that hold, has the user's wallet balance already been debited, and how are the delay and the list of trusted destinations actually implemented under the hood?",
+  "type": "sequential_hop",
+  "expected_sources": [
+   "wallet_withdrawal_feature_spec.docx",
+   "wallet_withdrawal_engineering_design.docx"
+  ],
+  "hops": 2,
+  "ground_truth": "No - the request is parked at the risk-check stage before the ledger debit, so the wallet is not debited during the hold. The delay is implemented as a 24-hour delayed job in Redis's delayed-job queue, and the trusted destinations are stored in a Postgres whitelist table keyed by (user_id, destination_fingerprint). Subsequent withdrawals to the same, now-trusted destination are processed immediately with no hold."
+ },
+ {
+  "id": "seq_5",
+  "question": "On a volatile market day the notification queue depth passes 80,000 and keeps growing. The runbook's remedy is scaling worker replicas from 2 to 5 - but what must be checked before scaling, why would scaling not help in that case, and what are the underlying daily send ceilings involved?",
+  "type": "sequential_hop",
+  "expected_sources": [
+   "price_alert_oncall_runbook.pdf",
+   "price_alert_engineering_design.docx"
+  ],
+  "hops": 2,
+  "ground_truth": "Before scaling, check FCM quota remaining (notifications.fcm_quota_remaining, Section 1 of the runbook). If the FCM daily quota is exhausted, adding workers does nothing - they just fail faster, because FCM rejects sends with quota errors until the midnight UTC reset. The ceilings from the engineering design are 500,000 FCM messages per day (the account limit) and a self-imposed APNs rate limit of 300,000 per day."
+ },
+ {
+  "id": "seq_6",
+  "question": "During an FCM quota exhaustion incident the runbook notes that iOS users keep receiving alerts. Does that mean the Apple-side delivery path has no limit at all - what is the actual constraint there and why was it put in place?",
+  "type": "sequential_hop",
+  "expected_sources": [
+   "price_alert_oncall_runbook.pdf",
+   "price_alert_engineering_design.docx"
+  ],
+  "hops": 2,
+  "ground_truth": "No. APNs has no hard quota, but the engineering design says the team rate-limits itself to 300,000 APNs messages per day to avoid getting flagged by Apple. So iOS delivery is unaffected by FCM quota exhaustion (separate quota) but is not unlimited."
+ },
+ {
+  "id": "seq_7",
+  "question": "A user saves a new price alert and the market crosses their target three minutes later, yet the notification arrives several minutes after the promised window. Which mechanism explains this delay, what is its configured lifetime, and why is this not counted as an SLA breach?",
+  "type": "sequential_hop",
+  "expected_sources": [
+   "price_alert_feature_spec.docx",
+   "price_alert_engineering_design.docx"
+  ],
+  "hops": 2,
+  "ground_truth": "The Alert Checker loads active alerts through a Redis cache with a 5-minute TTL, so a newly created alert may not be picked up for up to 5 minutes after the user saves it. The product team accepted this edge case: the 2-minute SLA is measured from when the price is hit for an alert the checker already knows about, not from when the alert is set, so this delay is expected behavior rather than an SLA breach."
+ },
+ {
+  "id": "seq_8",
+  "question": "Describe the two documented situations in which a price alert can be missed entirely - the user is never notified even though the market genuinely crossed their target - and the mechanism behind each one.",
+  "type": "sequential_hop",
+  "expected_sources": [
+   "price_alert_feature_spec.docx",
+   "price_alert_engineering_design.docx"
+  ],
+  "hops": 2,
+  "ground_truth": "(1) A price spike shorter than the 30-second check interval: the checker compares against the price at the moment of each check rather than a live stream, so a crossing that reverses between checks is never seen - an accepted trade-off stated in the feature spec's known limitations. (2) An Alert Checker outage: while the pod is down no checks run, and after restart it resumes from current live prices without replaying missed checks - so if the price crossed the target and moved back during the downtime, the alert is missed."
+ },
+ {
+  "id": "seq_9",
+  "question": "A user nervously taps the withdrawal confirm button three times in quick succession. The product promises only one withdrawal happens. What exact mechanism enforces this, which four fields is it derived from, where is it stored, and for how long?",
+  "type": "sequential_hop",
+  "expected_sources": [
+   "wallet_withdrawal_feature_spec.docx",
+   "wallet_withdrawal_engineering_design.docx"
+  ],
+  "hops": 2,
+  "ground_truth": "An idempotency key enforces it: at intake the Withdrawal Service derives a key from (user_id, destination, amount, client_request_id) and stores it in Redis with a 24-hour TTL. Any second request arriving with the same key is collapsed onto the first, so rapid duplicate taps produce exactly one withdrawal and the user is never debited twice."
+ },
+ {
+  "id": "seq_10",
+  "question": "Datadog fires an alert saying a debit exists without its matching credit. What must the on-call engineer do immediately, who gets paged, and what is explicitly forbidden and why?",
+  "type": "sequential_hop",
+  "expected_sources": [
+   "wallet_withdrawal_engineering_design.docx",
+   "wallet_withdrawal_oncall_runbook.docx"
+  ],
+  "hops": 2,
+  "ground_truth": "This is ledger.imbalance_detected, the most serious alert (the design's monitoring table says page immediately). The runbook: immediately freeze new withdrawals using the withdrawal kill-switch flag, then page the Finance Platform team, capturing the offending transaction ids for handoff. Explicitly forbidden: attempting to fix ledger rows by hand - the double-entry Postgres ledger is the source of truth and manual edits make reconciliation impossible."
+ },
+ {
+  "id": "seq_11",
+  "question": "The bank transfer gateway has been rejecting everything for an hour and INR withdrawals are piling up undelivered. If the outage outlasts every automatic delivery attempt, what happens to each user's money, and why must the on-call engineer never push the payouts through manually?",
+  "type": "sequential_hop",
+  "expected_sources": [
+   "wallet_withdrawal_oncall_runbook.docx",
+   "wallet_withdrawal_engineering_design.docx"
+  ],
+  "hops": 2,
+  "ground_truth": "Payout jobs retry automatically with exponential backoff up to 3 times; if all 3 attempts fail, the engineering design's auto-refund reverses the ledger debit, moving the amount from payout-pending back to the user's wallet - no user loses funds and no manual action moves money. Manual re-submission is forbidden because it risks a double payout: the idempotency key protects against accidental duplicates but must not be deliberately bypassed; per the runbook, waiting is always safe."
+ },
+ {
+  "id": "seq_12",
+  "question": "A user's alert shows status 'triggered' in the database, the worker logs show the notification send succeeded, but the user - who recently reinstalled the app - received nothing. What exactly failed and what should the user be told to do?",
+  "type": "sequential_hop",
+  "expected_sources": [
+   "price_alert_oncall_runbook.pdf"
+  ],
+  "hops": 2,
+  "ground_truth": "The user's device token is stale - reinstalling the app (or clearing app data) invalidates it, and FCM responds with registration-token-not-registered. The fix is for the user to log out and log back in to CoinSwitch, which registers a fresh device token."
+ },
+ {
+  "id": "seq_13",
+  "question": "The alert checking service crashed and auto-restarted about a minute later. During that minute, a coin briefly spiked through many users' target prices and fell back. Will those users ever receive their alerts? Explain the mechanism.",
+  "type": "sequential_hop",
+  "expected_sources": [
+   "price_alert_engineering_design.docx",
+   "price_alert_feature_spec.docx"
+  ],
+  "hops": 2,
+  "ground_truth": "No. When the Alert Checker restarts (Kubernetes typically restarts it within 60 seconds), it picks up from the current live prices and does not replay missed checks. Since the price moved back past the target before the restart, the crossing is never observed and those alerts are missed permanently - consistent with the spec's accepted limitation that alerts are checked at intervals, not from a live stream."
+ },
+ {
+  "id": "seq_14",
+  "question": "The cache layer used by the alert checking service goes down completely. Does alert checking stop, what is the measured performance cost, is the delivery promise still met, and when would this situation become an escalation instead?",
+  "type": "sequential_hop",
+  "expected_sources": [
+   "price_alert_engineering_design.docx",
+   "price_alert_oncall_runbook.pdf"
+  ],
+  "hops": 2,
+  "ground_truth": "Checking does not stop: if Redis is unavailable the Alert Checker falls back to querying MongoDB directly, which adds roughly 2-4 seconds per cycle (a 30-second cycle becomes 33-34 seconds) - still within the 2-minute delivery SLA. It becomes an escalation if the checker crashes instead of falling back: per the runbook that is a bug and should be escalated to Platform Engineering."
+ },
+ {
+  "id": "seq_15",
+  "question": "A phone-and-email-only verified user who hasn't withdrawn anything today requests a 12,000 INR withdrawal. What happens, under which rule, and at which stage of the request's internal lifecycle is that rule applied?",
+  "type": "sequential_hop",
+  "expected_sources": [
+   "wallet_withdrawal_feature_spec.docx",
+   "wallet_withdrawal_engineering_design.docx"
+  ],
+  "hops": 2,
+  "ground_truth": "The request is rejected: Basic KYC (phone + email only) allows at most 10,000 INR equivalent per rolling 24-hour window, and the app shows the remaining available limit. Internally the check happens at the risk-check stage (stage 2 of the lifecycle), where the request is checked against the user's KYC-tier daily limit - before any ledger debit, so no money moves."
+ },
+ {
+  "id": "seq_16",
+  "question": "Notification queue depth crosses 60,000 and keeps climbing on a volatile market day. Give the correct triage order: what must be ruled out first and why, what is the fix if that check passes, and what cleanup step follows once the incident ends?",
+  "type": "sequential_hop",
+  "expected_sources": [
+   "price_alert_oncall_runbook.pdf",
+   "price_alert_engineering_design.docx"
+  ],
+  "hops": 2,
+  "ground_truth": "First rule out FCM quota exhaustion (notifications.fcm_quota_remaining, runbook Section 1): if the 500,000/day FCM quota is exhausted, adding workers does nothing - they just fail faster. If quota is fine, scale the Notification Worker deployment from the default 2 replicas to 5 (kubectl scale) and watch queue depth drop within minutes. After the incident, scale back down to 2 replicas."
+ }
+]

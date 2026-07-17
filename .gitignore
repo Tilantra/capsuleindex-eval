@@ -1,0 +1,11 @@
+.env
+__pycache__/
+*.pyc
+.venv/
+venv/
+# regenerated corpora (deterministic; see harness/generate_distractors.py + samedomain.py)
+data/distractors/
+data/distractors_samedomain/
+# local run artifacts
+results/
+*.log

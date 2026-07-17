@@ -1,0 +1,16 @@
+# Core harness + scoring
+python-dotenv>=1.0
+openai>=1.30
+tiktoken>=0.7
+python-docx>=1.1
+pypdf>=5.0
+sentence-transformers>=3.0
+numpy>=1.26
+
+# RAGAS scoring (used by ragas_scoring.py)
+ragas>=0.2
+langchain-openai>=0.2
+
+# Note: the mem0 and cognee adapters require their upstream packages
+# (mem0ai, cognee) and their own stores -- install per those projects to
+# re-run Option B. Re-judging the shipped outputs (Option A) needs only the above.
