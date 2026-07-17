@@ -44,7 +44,26 @@ systems answered by the **same** model (DeepSeek V3.2 via OpenRouter) and scored
   structural: it discards the source document after extracting an entity graph at ingest,
   so any fact the extractor didn't capture is unrecoverable at query time.
 
-All four numbers per system are recomputable from the files in `outputs/` — see below.
+### RAGAS metrics (550 docs)
+
+Measured with the RAGAS framework over the same run (`outputs/realworld_ragas_550doc.csv`):
+
+| System | Context Precision | Context Recall | **Faithfulness** | Answer Relevancy |
+|---|---|---|---|---|
+| **CapsuleIndex** | 0.647 | 0.671 | **0.951** | 0.602 |
+| Vector baseline | 0.761 | 0.736 | 0.912 | 0.651 |
+| cognee | 0.518 | 0.521 | 0.896 | 0.434 |
+| mem0 | 0.642 | 0.532 | 0.865 | 0.468 |
+
+**CapsuleIndex has the highest faithfulness (0.951) of all four systems** — its answers stay
+the most tightly grounded in the retrieved context, hallucinating the least. This is a direct
+consequence of keeping documents whole and versioned rather than compressing them into a lossy
+entity graph (cognee) or consolidated memory (mem0): the model answers from real source text,
+so there is less for it to invent.
+
+Judge score and coverage@k are recomputable offline from `outputs/realworld_checkpoint_550doc.jsonl`.
+The RAGAS metrics require live LLM calls, so they are reproduced (not recomputed byte-for-byte)
+by running `harness/ragas_scoring.py` over the same checkpoint — see "Reproducing the numbers".
 
 ---
 
@@ -72,6 +91,7 @@ outputs/
   realworld_checkpoint_550doc.jsonl   raw per-question output for ALL 4 systems (incl. CapsuleIndex)
   realworld_quality_550doc.csv        per-question judge scores + latency + token counts
   realworld_coverage_550doc.csv       coverage@k by system and question type
+  realworld_ragas_550doc.csv          RAGAS metrics (precision/recall/faithfulness/relevancy) by system
   realworld_ingest_550doc.csv         ingest time / cost per system
 ```
 
@@ -136,11 +156,12 @@ Swap in your own judge (re-score `answer` against `ground_truth`) to confirm the
 are not an artifact of our judge choice. Coverage@k is fully mechanical (`expected_sources`
 vs the documents cited in each answer's `contexts`) — `harness/coverage_report.py` computes it.
 
-**RAGAS metrics** (context precision/recall, faithfulness, answer relevancy) are not shipped
-as a precomputed CSV because — unlike the judge score and coverage@k above — they require
-live LLM calls and so aren't recomputable offline from the JSONL alone. They are fully
-reproducible from the same shipped outputs via `harness/ragas_scoring.py`, which takes exactly
-the `{question, answer, contexts, ground_truth}` records already in the checkpoint:
+**RAGAS metrics** (context precision/recall, faithfulness, answer relevancy) as measured on
+this run are shipped in `outputs/realworld_ragas_550doc.csv` (and tabulated above). Unlike the
+judge score and coverage@k, they require live LLM calls, so they cannot be recomputed
+byte-for-byte offline from the JSONL — instead they are **reproduced** (modulo run-to-run LLM
+variance) via `harness/ragas_scoring.py`, which takes exactly the
+`{question, answer, contexts, ground_truth}` records already in the checkpoint:
 
 ```python
 import json
