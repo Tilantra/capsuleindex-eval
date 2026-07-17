@@ -136,6 +136,29 @@ Swap in your own judge (re-score `answer` against `ground_truth`) to confirm the
 are not an artifact of our judge choice. Coverage@k is fully mechanical (`expected_sources`
 vs the documents cited in each answer's `contexts`) — `harness/coverage_report.py` computes it.
 
+**RAGAS metrics** (context precision/recall, faithfulness, answer relevancy) are not shipped
+as a precomputed CSV because — unlike the judge score and coverage@k above — they require
+live LLM calls and so aren't recomputable offline from the JSONL alone. They are fully
+reproducible from the same shipped outputs via `harness/ragas_scoring.py`, which takes exactly
+the `{question, answer, contexts, ground_truth}` records already in the checkpoint:
+
+```python
+import json
+from harness import ragas_scoring   # needs OPENROUTER_API_KEY set
+rows = [json.loads(l) for l in open("outputs/realworld_checkpoint_550doc.jsonl", encoding="utf-8") if l.strip()]
+by_system = {}
+for r in rows:
+    by_system.setdefault(r["system"], []).append(
+        {"question": r["question"], "answer": r["answer"],
+         "contexts": r["contexts"], "ground_truth": r["ground_truth"]})
+for name, recs in by_system.items():
+    print(name, ragas_scoring.score_records(recs))
+```
+
+Because RAGAS judges three of its four metrics with an LLM, expect run-to-run variance and
+some API cost; the retrieval-quality story is carried primarily by the deterministic
+coverage@k metric above.
+
 ### Option B — re-run the open-source competitors end-to-end
 
 The mem0, cognee, and vector adapters are complete, so you can rebuild their side of the
