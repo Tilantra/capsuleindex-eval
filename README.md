@@ -125,21 +125,52 @@ harder multi-hop classes — where CapsuleIndex's lead is largest — are genuin
 
 ## The corpus
 
-- **6 gold documents** (`data/docs/`) — synthetic but realistic engineering docs. Nothing
-  proprietary; these are the only documents that contain answers.
-- **494 generic distractors** (`data/distractors/`) — engineering notes for *unrelated*
-  features that share the gold docs' engineering vocabulary (SLA, quota, cache, escalation).
-  Produced by `harness/generate_distractors.py`.
-- **50 same-domain distractors** (`data/distractors_samedomain/`) — the hard ones: they
-  legitimately discuss alerts, wallets, withdrawals, INR payouts and notifications, but for
-  *different* features, so they compete on product vocabulary without holding any gold answer.
-  Produced by `harness/samedomain.py`.
+The corpus is **550 documents, of which only 6 contain answers.** The other 544 are
+*distractors* — noise added on purpose. This is the whole point of the benchmark: with only
+6 documents, any retriever looks perfect, because there's almost nothing to get wrong. The
+real question — and the one enterprise document bases actually pose — is *can the system find
+the right document when it's buried among thousands of similar-looking irrelevant ones?* So
+we pad the corpus with distractors and measure whose accuracy survives.
+
+**1. Gold documents — 6 files (`data/docs/`).** The only documents that hold answers.
+Synthetic but realistic engineering docs for two features of a crypto-exchange product — a
+**price-alert system** and a **wallet-withdrawal system** — each with a feature spec, an
+engineering design, and an on-call runbook. Nothing proprietary.
+
+**2. Generic distractors — 494 files (`data/distractors/`).** Engineering notes for
+*completely unrelated* features (a payment webhook retrier, a search-indexing pipeline, an
+auth-token rotator, …), written to share the gold docs' **engineering vocabulary** — SLA,
+quota, cache, latency, escalation, Redis. In embedding space they look somewhat like the gold
+docs. But they're an honestly *weak* test, and this benchmark measured why: a question about
+"price alert delivery" still contains the phrase "price alert," and none of these 494 mention
+price alerts — so a keyword or vector match can latch onto the product name and find the gold
+doc anyway. Padding with these alone barely moved any system's score.
+
+**3. Same-domain distractors — 50 files (`data/distractors_samedomain/`).** The hard ones,
+added specifically to close that loophole. These are documents from the **same product space**
+— they legitimately discuss alerts, wallets, withdrawals, INR payouts, notifications — but for
+*different* features:
+
+- *Portfolio digest notifications* — a scheduled daily push, **not** a price alert
+- *Staking rewards crediting* — a wallet **credit** flow; shares the wallet store but is a
+  completely different pipeline from **withdrawals**
+- *INR deposit tracking* — the **opposite** flow from withdrawals
+- *Referral INR payout*, *watchlist sync*, *price-feed ingestion*, …
+
+Now the product vocabulary no longer uniquely identifies the gold doc — a wallet-withdrawal
+question sits in a pile of documents that all say "wallet," "INR," "payout." The retriever has
+to actually understand *which* document holds the answer, not just pattern-match on the domain.
+Every number and mechanism in these is deliberately different from the gold docs, so **no
+distractor ever accidentally contains a real answer.** (Adding these is what shrank the gap
+between CapsuleIndex and a naive baseline — the more realistic the haystack, the more the
+structure-aware retrieval matters.)
 
 **The full 544-document distractor set is committed** (`data/distractors/`,
 `data/distractors_samedomain/`) — these are the exact files used to produce the shipped
 outputs, so the corpus is byte-reproducible without depending on a regeneration step matching
-character-for-character. The generator scripts can still recreate them from scratch, but the
-committed copies are the source of truth.
+character-for-character. `harness/generate_distractors.py` and `harness/samedomain.py` document
+how they were made and can recreate them from scratch, but the committed copies are the source
+of truth.
 
 ---
 
