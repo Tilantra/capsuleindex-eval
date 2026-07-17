@@ -3,9 +3,11 @@ __pycache__/
 *.pyc
 .venv/
 venv/
-# regenerated corpora (deterministic; see harness/generate_distractors.py + samedomain.py)
-data/distractors/
-data/distractors_samedomain/
+# NOTE: the distractor corpora (data/distractors/, data/distractors_samedomain/)
+# are committed on purpose -- these are the EXACT files used to produce the
+# shipped outputs, so the corpus is byte-reproducible rather than depending on a
+# regeneration step matching. generate_distractors.py / samedomain.py can still
+# recreate them from scratch, but the committed copies are the source of truth.
 # local run artifacts
 results/
 *.log
