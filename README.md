@@ -1,9 +1,14 @@
 # CapsuleIndex Evaluation
 
-Public evaluation artifacts for **CapsuleIndex**, benchmarked head-to-head against the two
-best-known open-source agent-memory / knowledge-layer frameworks —
-[mem0](https://github.com/mem0ai/mem0) and [cognee](https://github.com/topoteretes/cognee) —
-on a real-world, multi-document QA task.
+Public evaluation artifacts for **CapsuleIndex** on two benchmarks:
+
+1. **Real-world multi-document QA, head-to-head** against the two best-known open-source
+   agent-memory / knowledge-layer frameworks — [mem0](https://github.com/mem0ai/mem0) and
+   [cognee](https://github.com/topoteretes/cognee) — 550 documents, 67 authored questions.
+2. **MuSiQue, a public multi-step QA benchmark**, compared with the methods reported in
+   [MeMo: Memory as a Model](https://arxiv.org/abs/2605.15156) (2026): keyword search,
+   vector search, graph retrieval (HippoRAG2) and MeMo itself.
+   [Jump to the MuSiQue results.](#second-benchmark-musique-compared-with-memo)
 
 This repository exists so the numbers can be **independently verified**. It contains
 the full question set with ground truth, the corpus (and the scripts that generate it),
@@ -67,6 +72,88 @@ answer relevancy.
 Judge score and coverage@k are recomputable offline from `outputs/realworld_checkpoint_550doc.jsonl`.
 The RAGAS metrics require live LLM calls, so they are reproduced (not recomputed byte-for-byte)
 by running `harness/ragas_scoring.py` over the same checkpoint — see "Reproducing the numbers".
+
+---
+
+## Second benchmark: MuSiQue, compared with MeMo
+
+On a 100-question sample of [MuSiQue](https://arxiv.org/abs/2108.00573), CapsuleIndex reached
+**78–79% of the best achievable score** with two different answering models: on par with
+**MeMo (77%)**, a 2026 method that trains a model to memorise the documents, and ahead of the
+best retrieval method in the MeMo paper, **HippoRAG2 (67%)**. CapsuleIndex does this with no
+training: new or changed documents are searchable once loaded, and every answer cites its
+source.
+
+Each answering model has a different ceiling: its score when handed only the paragraphs
+MuSiQue marks as needed (MeMo's "Perfect Retrieval" row). Our answering models are stronger
+than the paper's, so methods are compared by **share of their own ceiling**, not by raw
+accuracy.
+
+| Method | Answering model | Accuracy | Ceiling | **Share of ceiling** |
+|---|---|---|---|---|
+| **CapsuleIndex, split-and-search** | gpt-oss-120b | 65% | 82% | **79%** |
+| **CapsuleIndex, split-and-search** | Qwen2.5-72B | 61% | 78% | **78%** |
+| MeMo (paper) | Qwen2.5-32B | 48.3% | 62.8% | 77% |
+| HippoRAG2, graph retrieval (paper) | Qwen2.5-32B | 42.2% | 62.8% | 67% |
+| CapsuleIndex, single search | gpt-oss-120b | 55% | 82% | 67% |
+| Vector search, NV-Embed-V2 (paper) | Qwen2.5-32B | 37.5% | 62.8% | 60% |
+| CapsuleIndex, single search | Qwen2.5-72B | 35% | 78% | 45% |
+| Keyword search, BM25 (paper) | Qwen2.5-32B | 20.0% | 62.8% | 32% |
+
+**With irrelevant material mixed in** (9 random paragraphs from other questions added to what
+the model reads, as in the paper's noise test), CapsuleIndex lost 1–2 points: 55% → 54%
+(single search) and 65% → 63% (split-and-search), against MeMo's −1.8 and the retrieval
+methods' −4.8 (vector) and −5.2 (HippoRAG2) in the paper.
+
+**Split-and-search** breaks a question into single-fact steps and searches each one with the
+earlier answers filled in. It raised the share of questions where every needed paragraph was
+found from 65% to 89%, with the largest gain on three-step questions (46% → 64% accuracy).
+With single search, accuracy was 90% when every needed paragraph was found and 39% when one
+was missed: finding, not reading, was the limit.
+
+| Question type | Questions | Needed paragraphs found (single → split) | Accuracy (single → split) |
+|---|---|---|---|
+| Two-step | 48 | 73% → 93% | 71% → 75% |
+| Three-step | 39 | 64% → 87% | 46% → 64% |
+| Four-step | 13 | 37% → 79% | 23% → 31% |
+
+**Read these numbers with their limits:**
+
+- **100 questions, one run each.** The margin is about ±5 points, so the 1–2 point lead
+  over MeMo means *on par*, not *ahead*. The paper averaged three runs on its full set.
+- **Smaller haystack.** The 1,199 paragraphs of these 100 questions, loaded as one shared
+  collection; the paper's collection is larger, which makes its task somewhat harder.
+- **Paper figures are the paper's**, not re-run here: MeMo Table 2 (accuracy) and Table 3
+  (noise), MuSiQue, Qwen2.5-32B answering model. Qwen2.5-32B was not available through our
+  model service, so we used Qwen2.5-72B and gpt-oss-120b.
+- **Judge:** gpt-4o-mini decides whether an answer means the same as the reference (the paper
+  used Gemini 2.5 Flash Lite). Exact match and F1 are reported too, and re-judging is one
+  command (below).
+- **Retrieved contexts were not saved** in this run: the outputs carry each answer, its
+  scores, the context length and the share of needed paragraphs found, but not the
+  context text, so *support found* cannot be recomputed offline. Accuracy can.
+
+### What's in here for MuSiQue
+
+```
+data/musique/sample_100.json          the 100 questions with their 20 paragraphs each (CC BY 4.0)
+harness/musique/fetch_sample.py       how the sample was taken
+harness/musique/run_musique.py        answering, judging, EM/F1, noise and ceiling runs
+outputs/musique_100q.jsonl            every answer from all 9 runs (900 records)
+outputs/musique_summary_100q.csv      the table above, per run
+```
+
+The CapsuleIndex adapter and its split-and-search step are not included, as with the first
+benchmark; their outputs are.
+
+```bash
+# re-score every shipped answer with your own judge model
+MUSIQUE_JUDGE_MODEL=meta-llama/llama-3.3-70b-instruct python harness/musique/run_musique.py --rejudge outputs/musique_100q.jsonl
+# reproduce a ceiling row
+python harness/musique/run_musique.py --config gold --model openai/gpt-oss-120b
+# run any retrieval system: a module with retrieve(question) -> str
+python harness/musique/run_musique.py --config mysystem --system my_adapter.py --model openai/gpt-oss-120b [--noise]
+```
 
 ---
 
@@ -253,6 +340,9 @@ its outputs are in the JSONL for re-judging as in Option A.)
   exactly the failure mode coverage@k exposes.
 
 ## License / contact
+
+The MuSiQue sample in `data/musique/` is from MuSiQue (Trivedi et al., TACL 2022), released
+under CC BY 4.0; see `data/musique/README.md`.
 
 The synthetic documents and harness code in this repository are released for the purpose
 of independent verification of the results above. CapsuleIndex is a proprietary system;
